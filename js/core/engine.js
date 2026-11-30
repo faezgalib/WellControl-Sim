@@ -866,14 +866,19 @@ export class Sim {
     this.log('topdrive', 'Top drive made up to FOSV');
   }
   _c_suction(which) {
-    if (which === 'kill' && this.pits.killPit.rho === null) { this.log('info', 'Kill mud not ready yet'); return false; }
+    if (which === 'kill' && this.pits.killPit.rho === null) { this.log('info', 'No kill mud yet — complete and accept the kill sheet first'); return false; }
     this.pits.suction = which;
     this.log('suction', `Pump suction lined up to ${which === 'kill' ? 'kill pit' : 'active pit'}`);
   }
+  // Kill mud is assumed ready in the kill pit as soon as the kill sheet gives a KMW (no mixing time).
   _c_weightUp(kmw) {
     const kp = this.pits.killPit;
-    kp.target = kmw; kp.rho = null; kp.readyAt = this.t + this.s.weightUpMin * 60;
-    this.log('weightup', `Weighting up kill pit to ${kmw.toFixed(1)} ppg (ready in ${this.s.weightUpMin} min)`, { kmw });
+    if (this.pits.suction === 'kill' && kp.rho !== null && Math.abs(kp.rho - kmw) > 1e-6) {
+      this.log('info', 'Already pumping from the kill pit — kill mud density not changed'); return false;
+    }
+    kp.target = kmw; kp.rho = kmw; kp.readyAt = this.t;
+    this.log('weightup', `Kill pit ready: ${kmw.toFixed(1)} ppg (KMW from the kill sheet)`, { kmw });
+    return true;
   }
   _c_record(data) { this.log('record', `Recorded SIDPP ${data.sidpp} psi, SICP ${data.sicp} psi, pit gain ${data.gain} bbl`, { ...data, truth: this.truthShutIn() }); }
   _c_method(m) { this.method = m; this.log('method', `Kill method: ${m === 'drillers' ? "Driller's Method" : 'Wait & Weight'}`, { method: m }); }

@@ -203,7 +203,7 @@ export function simScreen(app, scen, opts = {}) {
       h('div', { class: 'card ctl' }, h('div', { class: 'lbl' }, 'Choke manifold'), R.hcrBtn2, R.isoBtns[0], R.isoBtns[1],
         h('div', { class: 'small muted' }, 'Hard shut-in line-up: HCR closed, choke closed, choke A line open to the MGS.')),
       h('div', { class: 'card ctl' }, h('div', { class: 'lbl' }, 'Pump suction'), h('div', { class: 'grid2' }, R.sucBtns)),
-      h('div', { class: 'card ctl' }, h('div', { class: 'lbl' }, 'Kill pit'), R.killPit, h('button', { type: 'button', class: 'btn', onClick: openWeightUp }, 'Weight up kill pit…')));
+      h('div', { class: 'card ctl' }, h('div', { class: 'lbl' }, 'Kill pit'), R.killPit));
   };
 
   // ---------- stroke milestones (from the user's own kill sheet) ----------
@@ -338,6 +338,7 @@ export function simScreen(app, scen, opts = {}) {
         st.scrSpm = scen.scr[st.scrIndex].spm;
         st.accepted = true; st.acceptedAt = sim.t;
         m.close();
+        if (Number.isFinite(st.values.kmw) && st.values.kmw > 0 && st.values.kmw < 22 && sim.cmd('weightUp', st.values.kmw)) toast(`Kill pit ready: ${st.values.kmw.toFixed(1)} ppg`);
         if (!sim.method && scen.mode === 'drilling') chooseMethod();
       },
     });
@@ -345,23 +346,13 @@ export function simScreen(app, scen, opts = {}) {
   }
 
   function chooseMethod() {
-    const pick = (mth) => { sim.cmd('method', mth); m.close(); if (mth === 'ww') openWeightUp(); };
+    const pick = (mth) => { sim.cmd('method', mth); m.close(); };
     const m = modal([
       h('h2', {}, 'Choose the kill method'),
       h('div', { class: 'grid2' },
         h('button', { type: 'button', class: 'tile', onClick: () => pick('drillers') }, h('div', { class: 't-title' }, "Driller's Method"), h('p', { class: 'small' }, 'Two circulations. 1st: remove the influx with original mud holding DP at ICP. 2nd: kill mud, hold CP to bit, then DP at FCP.')),
-        h('button', { type: 'button', class: 'tile', onClick: () => pick('ww') }, h('div', { class: 't-title' }, 'Wait & Weight'), h('p', { class: 'small' }, 'Weight up first, then one circulation following the DP schedule from ICP to FCP. Lower shoe pressure; waiting time with gas migration.'))),
+        h('button', { type: 'button', class: 'tile', onClick: () => pick('ww') }, h('div', { class: 't-title' }, 'Wait & Weight'), h('p', { class: 'small' }, 'One circulation with kill mud, following the DP schedule from ICP to FCP. Lower shoe pressure. Kill mud is assumed ready in the kill pit.'))),
     ]);
-  }
-
-  function openWeightUp() {
-    let kmw = ses.sheet.values?.kmw ?? '';
-    const m = modal([
-      h('h2', {}, 'Weight up the kill pit'),
-      h('p', { class: 'small' }, `Mixing takes about ${scen.weightUpMin} minutes (simulation time). The pump can take suction from the kill pit once it is ready.`),
-      h('div', { class: 'field' }, h('label', { class: 'lbl', for: 'kmw' }, 'Kill mud density (ppg)'), h('input', { id: 'kmw', type: 'number', step: '0.1', value: kmw, onInput: (e) => kmw = e.target.value })),
-      h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onClick: () => m.close() }, 'Cancel'),
-        h('button', { type: 'button', class: 'btn primary', onClick: () => { const v = parseFloat(kmw); if (!(v > scen.mud.rho && v < 22)) return; sim.cmd('weightUp', v); m.close(); } }, 'Start mixing'))]);
   }
 
   function confirmEnd() {
@@ -529,7 +520,7 @@ export function simScreen(app, scen, opts = {}) {
       R.sucBtns.forEach((b, i) => b.classList.toggle('sel', ['active', 'kill'][i] === sim.pits.suction));
       const kp = sim.pits.killPit;
       clear(R.killPit).append(
-        kvRow('Status', kp.rho !== null ? `Ready · ${kp.rho.toFixed(1)} ppg` : kp.readyAt !== null ? `Mixing ${kp.target.toFixed(1)} ppg · ${fmtTime(kp.readyAt - sim.t).slice(3)} left` : 'Not mixed'),
+        kvRow('Status', kp.rho !== null ? `Ready · ${kp.rho.toFixed(1)} ppg (KMW from kill sheet)` : 'Complete the kill sheet'),
         kvRow('Volume', `${fmt(kp.vol, 0)} bbl`), kvRow('Active pit', `${fmt(sim.pits.active, 1)} bbl`));
     }
     if (tab === 'rig' && R.rigInfo) {

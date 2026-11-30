@@ -13,8 +13,7 @@ const DRILL_SHUTIN = [
   { id: 'method', t: 'Choose the kill method', h: "Driller's: circulate the influx out with original mud first. Wait & Weight: weight up first, one circulation." },
 ];
 const WW = [
-  { id: 'weight', t: 'Weight up kill mud — monitor while waiting', h: 'Start weighting up the kill pit. While waiting, watch for gas migration: hold SIDPP constant by bleeding small volumes through the choke.' },
-  { id: 'suction', t: 'Line up pump suction to the kill pit', h: 'Manifold tab: suction to kill pit once the kill mud is ready.' },
+  { id: 'suction', t: 'Line up pump suction to the kill pit', h: 'Kill mud (KMW from your kill sheet) is ready in the kill pit. Manifold tab: line up the pump suction to the kill pit.' },
   { id: 'startup', t: 'Pump start-up: hold casing pressure constant', h: 'Reset the stroke counter. Bring the pump up slowly to kill rate while opening the choke to hold casing pressure.' },
   { id: 'tobit', t: 'Follow the DP schedule until kill mud is at the bit', h: 'Adjust the choke so drill pipe pressure follows the schedule. Wait for the pressure to respond before the next adjustment.' },
   { id: 'tosurf', t: 'Hold FCP until kill mud returns to surface', h: 'Keep drill pipe pressure at FCP. As gas reaches the choke, adjust smoothly — then close in as mud follows the gas.' },
@@ -25,8 +24,7 @@ const DRILLERS = [
   { id: 'startup1', t: 'Pump start-up: hold casing pressure constant', h: 'Reset the stroke counter. Bring the pump up to kill rate while opening the choke to hold casing pressure.' },
   { id: 'circ1', t: '1st circulation: hold DP constant at ICP', h: 'Hold drill pipe pressure at the ICP you observed after start-up until the influx is out (total circulation strokes).' },
   { id: 'stop1', t: 'Stop pump holding CP; check SIDPP = SICP', h: 'Shut down holding casing pressure. SIDPP and SICP should both equal the original SIDPP if the influx is out.' },
-  { id: 'weight', t: 'Weight up kill mud', h: 'Start weighting up (can be done during the 1st circulation).' },
-  { id: 'suction', t: 'Line up pump suction to the kill pit', h: 'Manifold tab: suction to kill pit.' },
+  { id: 'suction', t: 'Line up pump suction to the kill pit', h: 'Kill mud (KMW from your kill sheet) is ready in the kill pit. Manifold tab: line up the pump suction to the kill pit.' },
   { id: 'startup2', t: 'Pump start-up: hold casing pressure constant', h: 'Reset the stroke counter. Bring the pump to kill rate holding casing pressure.' },
   { id: 'tobit2', t: 'Kill mud to bit: hold casing pressure constant', h: 'With original mud in the annulus, hold casing pressure constant until kill mud reaches the bit.' },
   { id: 'tosurf2', t: 'Hold DP at FCP until kill mud at surface', h: 'Once kill mud is at the bit, hold drill pipe pressure at FCP.' },

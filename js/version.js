@@ -1,7 +1,8 @@
 // Keep in sync with version.json (checked by tests).
-export const APP_VERSION = '0.2.2';
-export const RELEASE_DATE = '2026-11-27';
+export const APP_VERSION = '0.2.3';
+export const RELEASE_DATE = '2026-11-30';
 export const RELEASE_NOTES = [
+  { v: '0.2.3', notes: 'No kill mud mixing step: the kill pit is ready with the KMW from your kill sheet as soon as you accept it.' },
   { v: '0.2.2', notes: 'Coaching Mode warnings (shut-in mistakes, casing pressure near MAASP with gas below the shoe), stroke milestones on the panel, 30× speed.' },
   { v: '0.2.1', notes: 'Feels like an installed app (no pull-to-refresh), better layout on phones, notes on supported devices.' },
   { v: '0.2.0', notes: 'New home screen, presets on New simulation, More tab with units, backup, update check and an affiliation disclaimer.' },

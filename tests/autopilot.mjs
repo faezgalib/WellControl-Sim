@@ -97,6 +97,8 @@ export function runKill(scen, { method = 'ww', killSpm = null, verbose = false, 
     log('ICP calc', v.icp, 'observed', icpActual.toFixed(0), 'CP', sim.last.cp.toFixed(0));
     const done0 = sim.counters.strokes;
     circulate(v.stkTotal - done0, (stk) => scheduleAt(v.icp, v.fcp, v.stkBit, stk + done0) + offset, 'kill');
+    // not dead yet (e.g. a small secondary influx)? keep circulating one more bottoms-up at FCP before shutting in
+    if (sim.wellStatus().gasFree > 0.3) circulate(v.stkBu + 200, () => v.fcp + offset, 'extra');
     shutDown(sim.last.cp);
   } else {
     sim.cmd('method', 'drillers');
@@ -111,7 +113,10 @@ export function runKill(scen, { method = 'ww', killSpm = null, verbose = false, 
     log('after 1st circ SIDPP', sim.last.spp?.toFixed(0), 'SICP', sim.last.cp.toFixed(0));
     while (sim.pits.killPit.rho === null) { sim.step(); track('wait'); }
     sim.cmd('suction', 'kill');
-    const cp1 = sicpNow();
+    // let pressures stabilise after the 1st circulation, then hold casing at least at the original SIDPP
+    // (annulus is clean original mud, so SICP should equal the original SIDPP)
+    run(300);
+    const cp1 = Math.max(sicpNow(), kick.sidpp);
     startUp(cp1);
     const d1 = sim.counters.strokes;
     // hold CP constant until kill mud at bit, then hold DP at FCP observed

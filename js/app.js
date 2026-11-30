@@ -215,8 +215,7 @@ function setup() {
       step('05', 'Options', h('div', { class: 'row', style: { gap: '18px', flexWrap: 'wrap' } },
         h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: o.coach || null, onChange: (e) => change({ coach: e.target.checked }) }), 'Coach on'),
         h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: o.lineupCheck || null, onChange: (e) => change({ lineupCheck: e.target.checked }) }), 'Line-up check'),
-        h('span', { class: 'small' }, 'Kill mud mixing'),
-        pills('weightUpMin', [[20, '20 min'], [40, '40 min'], [60, '60 min']]))));
+        h('span', { class: 'small muted' }, 'Kill mud is ready in the kill pit once your kill sheet is done.'))));
     const failTxt = o.failMode === 'none' ? 'None' : o.failMode === 'random' ? 'Hidden' : `${o.failures.length} chosen`;
     const kv = (k, v, color) => h('div', { class: 'kv' }, h('span', {}, k), h('b', { style: color ? { color } : null }, v));
     const right = h('aside', { class: 'card handover' },
@@ -226,7 +225,7 @@ function setup() {
         h('div', { class: 'col grow', style: { gap: '2px' } },
           kv('Operation', o.mode === 'drilling' ? 'Drilling' : 'Tripping'), kv('Mud', o.mudType), kv('Kick', o.influx === 'gas' ? 'Gas' : 'Salt water'),
           kv('Float valve', o.floatValve ? 'Yes' : 'No'), kv('Problems', failTxt), kv('Coach', o.coach ? 'On' : 'Off', o.coach ? 'var(--teal)' : null),
-          kv('Line-up check', o.lineupCheck ? 'On' : 'Off'), kv('Mixing time', `${o.weightUpMin} min`))),
+          kv('Line-up check', o.lineupCheck ? 'On' : 'Off'))),
       h('div', { class: 'note' }, PRESETS[o.preset]?.d ?? ''),
       h('div', { class: 'grow' }),
       h('button', { type: 'button', class: 'btn primary xl', style: { width: '100%' }, onClick: start }, 'Take over the shift →'));
@@ -237,7 +236,7 @@ function setup() {
     saveJSON(SETTINGS_KEY, o);
     const failures = o.failMode === 'pick' ? o.failures.filter((f) => o.mode === 'drilling' || f === 'annularLeak') : [];
     const scen = makeScenario({ mode: o.mode, mudType: o.mudType, owr: o.owr, baseOil: o.baseOil, influx: o.influx, floatValve: o.floatValve,
-      failures, randomFailure: o.failMode === 'random', weightUpMin: o.weightUpMin, lineupCheck: o.lineupCheck });
+      failures, randomFailure: o.failMode === 'random', lineupCheck: o.lineupCheck });
     briefing(scen, o);
   }
   render();

@@ -326,6 +326,7 @@ export class Sim {
         const vol = Math.max(it.vol ?? this.gasVol(it.n, this.Pc, 0), 1e-9);
         const take = Math.min(need, vol);
         const dn = it.n * (take / vol);
+        if (it.ns) it.ns *= Math.max(0, 1 - dn / it.n);
         it.n -= dn; gasN += dn; need -= take;
         it.vol = vol - take;
         if (it.n <= 1e-9 || it.vol <= 1e-9) { gasN += Math.max(it.n, 0); this.ann.pop(); }
@@ -343,10 +344,11 @@ export class Sim {
     if (!this.ann.length) this.ann.push({ k: 'L', v: 0.001, rho: this.omw, nd: 0 });
     return { liquid, gasN };
   }
-  _addGasBottom(n) {
+  _addGasBottom(n, secondary = false) {
     if (n <= 0) return;
-    if (this.ann[0]?.k === 'G') this.ann[0].n += n;
-    else this.ann.unshift({ k: 'G', n, vol: 0 });
+    const ns = secondary ? n : 0;
+    if (this.ann[0]?.k === 'G') { this.ann[0].n += n; this.ann[0].ns = (this.ann[0].ns || 0) + ns; }
+    else this.ann.unshift({ k: 'G', n, ns, vol: 0 });
   }
   _pumpString(vol, rhoIn) {
     // push vol at top with rhoIn, return chunks leaving the bit (bottom first)
@@ -382,7 +384,7 @@ export class Sim {
     for (let i = 0; i < a.length - 2; i++) {
       if (a[i].k !== 'G') continue;
       while (i + 2 < a.length && a[i + 1].k === 'L' && a[i + 1].v < (this.swarmVol ?? 3) && a[i + 2].k === 'G') {
-        a[i].n += a[i + 2].n; a[i].bo = a[i].bo || a[i + 2].bo;
+        a[i].n += a[i + 2].n; a[i].ns = (a[i].ns || 0) + (a[i + 2].ns || 0); a[i].bo = a[i].bo || a[i + 2].bo;
         const liq = a[i + 1];
         a.splice(i + 1, 2);
         a.splice(i, 0, liq);
@@ -391,7 +393,7 @@ export class Sim {
     }
     for (let i = a.length - 2; i >= 0; i--) {
       const x = a[i], y = a[i + 1];
-      if (x.k === 'G' && y.k === 'G') { x.n += y.n; x.bo = x.bo || y.bo; a.splice(i + 1, 1); continue; }
+      if (x.k === 'G' && y.k === 'G') { x.n += y.n; x.ns = (x.ns || 0) + (y.ns || 0); x.bo = x.bo || y.bo; a.splice(i + 1, 1); continue; }
       if (x.k === 'L' && y.k === 'L' && !!x.w === !!y.w) {
         const cx = x.nd > 1e-6, cy = y.nd > 1e-6;
         if ((!cx && !cy && Math.abs(x.rho - y.rho) < 0.004) || (cx && cy)) {
@@ -438,7 +440,7 @@ export class Sim {
       let guard = 0;
       while (need > 1e-9 && i + 1 < this.ann.length && guard++ < 20) {
         const up = this.ann[i + 1];
-        if (up.k === 'G') { gI.n += up.n; this.ann.splice(i + 1, 1); continue; }
+        if (up.k === 'G') { gI.n += up.n; gI.ns = (gI.ns || 0) + (up.ns || 0); this.ann.splice(i + 1, 1); continue; }
         const take = Math.min(need, up.v);
         const frac = take / up.v;
         const moved = { k: 'L', v: take, rho: up.rho, nd: up.nd * frac, w: up.w };
@@ -470,7 +472,7 @@ export class Sim {
         // fill the slice to its limit first
         const room = Math.max(0, (slice.v - slice.nd * DISS_VOL) * perBbl - slice.nd);
         const n0 = Math.min(room, gI.n);
-        slice.nd += n0; slice.v += n0 * DISS_VOL; gI.n -= n0;
+        slice.nd += n0; slice.v += n0 * DISS_VOL; if (gI.ns) gI.ns *= Math.max(0, 1 - n0 / gI.n); gI.n -= n0;
         if (gI.n <= 1e-5) { a.splice(i, 1); i--; continue; }
         // then use the nearest fresh mud higher up (gas contacts more mud as it disperses)
         let j = i + 2;
@@ -494,6 +496,7 @@ export class Sim {
         slice = { k: 'L', v: addVol, rho: addMass / (addVol * 42), nd: n + ndMoved, pTop: gI.pTop, pBot: gI.pTop };
         a.splice(i + 1, 0, slice);
       }
+      if (gI.ns) gI.ns *= Math.max(0, 1 - n / gI.n);
       gI.n -= n;
       const si = a.indexOf(src);
       if (src.v <= 1e-9 && si >= 0) a.splice(si, 1);
@@ -663,7 +666,7 @@ export class Sim {
       if (this.s.influx === 'water') this._insertLiquidAt(0, v, WATER_RHO, { w: true });
       else {
         const bhpAbs = sol.w.bhp + 14.7;
-        this._addGasBottom((v * FT3_BBL * bhpAbs) / (R * this.tempR(this.geo.td)));
+        this._addGasBottom((v * FT3_BBL * bhpAbs) / (R * this.tempR(this.geo.td)), this.killStart !== null);
       }
     }
     // losses at shoe

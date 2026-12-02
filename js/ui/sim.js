@@ -1,6 +1,6 @@
 import { h, svg, clear, fmt, fmtTime, toast, modal, holdButton } from './dom.js';
 import { Sim, BOP_LABEL } from '../core/engine.js';
-import { Coach, maaspCheck } from '../core/procedure.js';
+import { Coach, maaspCheck, influxCheck, INFLUX_ALERT } from '../core/procedure.js';
 import { analyse } from '../core/analysis.js';
 import { schedule, scheduleAt } from '../core/killsheet.js';
 import { drawWell, drawTrend } from './charts.js';
@@ -19,7 +19,7 @@ export function simScreen(app, scen, opts = {}) {
   };
   ses.coach = new Coach(ses);
   let speed = 1, paused = false, tab = 'kill', showSteps = false, trendWin = 1800, ctrlChoke = null;
-  let maaspShown = 0, slowedForGas = false;
+  let maaspShown = 0, slowedForGas = false, influxState = { shown: false, quietSince: null }, lastStk = 0, skip = null;
   let raf = 0, lastFrame = performance.now(), acc = 0, lastUi = 0, seenEvents = 0, wakeLock = null, ended = false;
   const R = {};
 
@@ -37,6 +37,7 @@ export function simScreen(app, scen, opts = {}) {
     h('div', { class: 'grow' }),
     R.clock = h('div', { class: 'mono', style: { fontSize: '18px' } }, '00:00:00'),
     h('div', { class: 'row', style: { gap: '3px' } }, speedBtns),
+    R.skipBtn = h('button', { type: 'button', class: 'btn sm skipbtn', title: 'Skip to the next event (choke held on your target)', onClick: () => (skip ? stopSkip('stopped by you') : startSkip()) }, 'Skip ⏭'),
     R.pause, R.coachBtn,
     h('button', { type: 'button', class: 'btn sm', onClick: openRecord }, 'Record'),
     h('button', { type: 'button', class: 'btn sm', onClick: openSheet }, 'Kill sheet'),
@@ -54,6 +55,7 @@ export function simScreen(app, scen, opts = {}) {
       h('div', {}, h('i', { style: { background: '#3a4250' } }), 'Original mud'),
       h('div', {}, h('i', { style: { background: '#f2a93b' } }), 'Kill mud'),
       h('div', {}, h('i', { style: { background: '#5ab0f0' } }), 'Free gas'),
+      scen.mode === 'drilling' ? h('div', {}, h('i', { style: { background: '#f0705a' } }), 'New influx (during kill)') : null,
       scen.mud.type === 'OBM' ? h('div', {}, h('i', { style: { background: '#a99cff' } }), 'Gas in solution') : null,
       scen.influx === 'water' ? h('div', {}, h('i', { style: { background: '#4fd1c5' } }), 'Salt water') : null),
     R.steps);
@@ -253,7 +255,7 @@ export function simScreen(app, scen, opts = {}) {
         h('p', { class: 'do' }, h('b', {}, 'Correct action: '), it.fix))),
       h('p', { class: 'small muted' }, 'Simulation paused. Coaching warnings only appear with Coach ON — the debrief records this either way.'),
       h('div', { class: 'actions' },
-        info ? h('button', { type: 'button', class: 'btn primary', onClick: () => done(null) }, 'Understood — continue') : null,
+        info ? h('button', { type: 'button', class: 'btn primary', onClick: () => done(() => { if (speed > 2) { setSpeed(2); toast('Speed set to 2× — raise it again when ready'); } }) }, 'Understood — continue') : null,
         info ? null : h('button', { type: 'button', class: 'btn', onClick: () => done(null) }, backLabel),
         info ? null : fixLabel ? h('button', { type: 'button', class: 'btn primary', onClick: () => done(onFix) }, fixLabel) : null,
         info ? null : h('button', { type: 'button', class: 'btn ghost danger', onClick: () => done(onProceed) }, proceedLabel)),
@@ -415,9 +417,13 @@ export function simScreen(app, scen, opts = {}) {
     const gTop = L.gasTopDepth;
     if (gTop === null || gTop === undefined || gTop > 2000) slowedForGas = false;
     else if (!slowedForGas && gTop < 1000 && L.sealed && speed > 2) {
-      slowedForGas = true; setSpeed(2);
-      toast('Gas within 1,000 ft of surface — speed set to 2×. Small choke moves now.');
+      slowedForGas = true; slowFor('Gas within 1,000 ft of surface — speed set to 2×. Small choke moves now.');
     }
+    // stroke milestones from the user's own kill sheet
+    const stkNow = sim.counters.strokes;
+    if (stkNow < lastStk) lastStk = stkNow;
+    for (const m of milestones()) if (L.sealed && lastStk < m.at && stkNow >= m.at) slowFor(`${m.label} (${fmt(m.at)} stk) — speed set to 2×`);
+    lastStk = stkNow;
     const maaspNow = sv ? (sim.pits.suction === 'kill' && sim.killStart ? sv.newMaasp : sv.maasp) : L.maaspTrue;
     if (ses.coachOn && !paused && !document.querySelector('.modal')) {
       const mc = maaspCheck({ cp: L.cp, maasp: maaspNow, gasTop: L.gasTopDepth, shoe: sim.geo.shoe, sealed: L.sealed, shown: maaspShown });
@@ -429,6 +435,26 @@ export function simScreen(app, scen, opts = {}) {
           title: over ? `Casing pressure is above MAASP (${fmt(L.cp)} / ${fmt(maaspNow)} psi)` : `Casing pressure is close to MAASP (${fmt(L.cp)} / ${fmt(maaspNow)} psi)`,
           why: `The gas is still below the casing shoe (gas top ≈ ${fmt(L.gasTopDepth)} ft, shoe ${fmt(sim.geo.shoe)} ft). Until it passes the shoe, shoe pressure = casing pressure + mud hydrostatic down to the shoe, so going over MAASP can fracture the shoe: losses and possibly an underground blowout.${sv ? '' : ' (MAASP shown is the true value — complete the kill sheet to use your own.)'}`,
           fix: 'Do not open the choke just to bring casing pressure down — bottom-hole pressure would drop and more gas would enter. Keep following your method (DP schedule or constant BHP). Watch the pits for losses. Options: slow the pump to cut annular friction (hold casing pressure while changing rate), and prepare for lost circulation. Once the gas is above the shoe, casing pressure can rise further without raising shoe pressure.',
+        }], null, { info: true });
+      }
+    }
+    if (ses.coachOn && !paused && !document.querySelector('.modal')) {
+      const ic = influxCheck({ killing: sim.killStart !== null, sealed: L.sealed, qinf: L.qinf, t: sim.t, state: influxState });
+      influxState = ic.state;
+      if (ic.show) {
+        const under = Math.round(L.pform - L.bhp);
+        const tgt2 = ses.coach.target();
+        const meas = tgt2 ? (tgt2.kind === 'dp' ? L.spp : L.cp) : null;
+        const chokeShut = Object.values(sim.chokes).every((c) => !c.iso || c.pos <= 0.5);
+        if (chokeShut) coaching([{
+          title: 'The well is still feeding — choke already closed',
+          why: `Bottom-hole pressure is about ${fmt(Math.max(under, 0))} psi below formation pressure and the choke is shut, so this is not a choke error: the kill was started before the shut-in pressures had built up and stabilised. The formation keeps feeding until wellbore pressure reaches formation pressure (shown red on the wellbore).`,
+          fix: 'Keep the choke closed while the pump comes up to kill rate — pressure will rise and stop the influx. Next time, wait for SIDPP and SICP to stop rising (about 5–10 minutes) before recording them and starting the kill; the kill sheet values depend on it.',
+        }], null, { info: true });
+        else coaching([{
+          title: 'New influx is entering the well',
+          why: `Bottom-hole pressure is about ${fmt(Math.max(under, 0))} psi below formation pressure, so the formation is feeding gas again (shown red on the wellbore).${tgt2 && meas !== null ? ` ${tgt2.kind === 'dp' ? 'Drill pipe' : 'Casing'} pressure is ${fmt(meas)} psi against a target of ${fmt(tgt2.psi)} psi.` : ''} Every minute underbalanced adds to the influx you must circulate out.`,
+          fix: tgt2 && tgt2.kind === 'dp' ? 'Close the choke in small steps (−0.2 / −1) until drill pipe pressure is back on target. Wait about 5 seconds between moves for the gauge to respond.' : 'Close the choke in small steps until casing pressure is back on its hold value, then follow your method.',
         }], null, { info: true });
       }
     }
@@ -462,6 +488,8 @@ export function simScreen(app, scen, opts = {}) {
     seenEvents = sim.events.length;
     for (const e of newEv) {
       if (['info', 'killmud', 'popoff', 'gas'].includes(e.type)) toast(e.msg, e.type === 'popoff' ? 'warn' : '');
+      if (e.type === 'pump' && e.on !== undefined && L.sealed) slowFor(e.on ? 'Pump start-up — speed set to 2×. Hold casing pressure.' : 'Pump shut-down — speed set to 2×. Hold casing pressure.');
+      if (e.type === 'failure' && ses.coachOn) slowFor('Something changed — speed set to 2×. Read your gauges.');
     }
     const lastVisible = [...sim.events].reverse().find((e) => !e.hidden && !e.quiet && e.type !== 'failure');
     R.lastLog.textContent = lastVisible ? `${fmtTime(lastVisible.t)}  ${lastVisible.msg}` : '';
@@ -555,10 +583,87 @@ export function simScreen(app, scen, opts = {}) {
   function kvRow(k, v) { return h('div', { class: 'kv' }, h('span', {}, k), h('b', {}, v)); }
 
   // ---------- loop ----------
+  // ---------- slow down at key moments ----------
+  function slowFor(msg) { if (speed > 2 && !skip) { setSpeed(2); toast(msg); } }
+  function milestones() {
+    const v = ses.sheet.accepted ? ses.sheet.values : null;
+    if (!v) return [];
+    const ok = (x) => Number.isFinite(x) && x > 0;
+    const out = [];
+    if (ok(v.stkBit)) out.push({ at: v.stkBit, label: sim.pits.suction === 'kill' ? 'Kill mud at the bit' : 'Surface-to-bit strokes reached' });
+    if (ok(v.stkBit) && ok(v.stkBu)) out.push({ at: v.stkBit + v.stkBu, label: 'Bottoms-up reached' });
+    if (ok(v.stkTotal)) out.push({ at: v.stkTotal, label: '1 cycle complete' });
+    return out;
+  }
+
+  // ---------- skip to the next event ----------
+  function skipBlocker() {
+    const p = sim.pumps[sim.activePump];
+    if (!sim.last.sealed) return 'Shut the well in first.';
+    if (!ses.sheet.accepted || !sim.method) return 'Complete the kill sheet and choose a method first.';
+    if (!p.on || p.spm < 1 || Math.abs(p.spm - p.target) > 1) return 'Skip works while circulating at a steady kill rate.';
+    if (!ses.coach.target()) return 'Finish the pump start-up first.';
+    const g = sim.last.gasTopDepth;
+    if (g !== null && g !== undefined && g < 1000) return 'Gas is near the surface — this part is manual.';
+    if (sim.last.qinf > INFLUX_ALERT) return 'New influx is entering — get the pressure back on target first.';
+    return null;
+  }
+  function maaspLevel() {
+    const sv = ses.sheet.values, L = sim.last, g = L.gasTopDepth;
+    const m = sim.pits.suction === 'kill' && sim.killStart ? sv?.newMaasp : sv?.maasp;
+    if (!(m > 0) || g === null || g === undefined || !(g > sim.geo.shoe)) return 0;
+    return L.cp >= m ? 2 : L.cp >= 0.9 * m ? 1 : 0;
+  }
+  function startSkip() {
+    const why = skipBlocker();
+    if (why) { toast(why, 'warn'); return; }
+    skip = { t0: sim.t, fails: sim.events.filter((e) => e.type === 'failure').length, lastStk: sim.counters.strokes, maasp: maaspLevel() };
+    R.skipBtn.textContent = 'Stop skip'; R.skipBtn.classList.add('sel');
+    toast('Skipping to the next event — choke held on your target');
+  }
+  function stopSkip(reason) {
+    if (!skip) return;
+    skip = null; acc = 0;
+    R.skipBtn.textContent = 'Skip ⏭'; R.skipBtn.classList.remove('sel');
+    setSpeed(2);
+    toast(`Skip stopped: ${reason}. Speed 2×.`);
+  }
+  function skipStep() {
+    const tg = ses.coach.target();
+    if (!tg) return 'no pressure target';
+    const L = sim.last;
+    const meas = tg.kind === 'dp' ? L.spp : L.cp;
+    const k = tg.kind === 'dp' ? 0.0025 : 0.004;
+    const c = sim.activeChoke();
+    c.target = Math.max(0, Math.min(100, c.target + Math.max(-2, Math.min(2, -k * (tg.psi - meas))) * sim.dt));
+    sim.step();
+    const L2 = sim.last, p = sim.pumps[sim.activePump];
+    if (sim.ended) return 'session ended';
+    const g = L2.gasTopDepth;
+    if (g !== null && g !== undefined && g < 1000) return 'gas within 1,000 ft of surface';
+    const stk = sim.counters.strokes;
+    for (const m of milestones()) if (skip.lastStk < m.at && stk >= m.at) { skip.lastStk = stk; return `${m.label.toLowerCase()} (${fmt(m.at)} stk)`; }
+    skip.lastStk = stk;
+    if (L2.qinf > INFLUX_ALERT) return 'new influx entering';
+    // stop only when the MAASP situation gets worse than when the skip started
+    const ml = maaspLevel();
+    if (ml > skip.maasp) return ml === 2 ? 'casing pressure above MAASP' : 'casing pressure near MAASP';
+    skip.maasp = Math.min(skip.maasp, ml);
+    if (sim.events.filter((e) => e.type === 'failure').length > skip.fails) return 'something changed — check your gauges';
+    if (!p.on || p.spm < p.target - 1.5 || sim.flags.popoff) return 'pump rate changed';
+    if (sim.t - skip.t0 > 8 * 3600) return '8 hours skipped';
+    return null;
+  }
+
   function frame(now) {
     const dtReal = Math.min(0.25, (now - lastFrame) / 1000);
     lastFrame = now;
-    if (!paused && !ended) {
+    if (skip && !paused && !ended) {
+      const t0 = performance.now();
+      let why = null;
+      while (!why && performance.now() - t0 < 25) for (let i = 0; i < 40 && !why; i++) why = skipStep();
+      if (why) stopSkip(why);
+    } else if (!paused && !ended) {
       acc += dtReal * speed;
       let n = 0;
       while (acc >= sim.dt && n < 600) { sim.step(); acc -= sim.dt; n++; }

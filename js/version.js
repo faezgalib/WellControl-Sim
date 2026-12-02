@@ -2,7 +2,7 @@
 export const APP_VERSION = '0.2.4';
 export const RELEASE_DATE = '2026-12-02';
 export const RELEASE_NOTES = [
-  { v: '0.2.4', notes: 'Smoother gas-at-surface behaviour, fine choke steps (±0.2 %), slower hold, automatic 2× when gas nears the surface.' },
+  { v: '0.2.4', notes: 'Smoother gas at surface, fine choke steps (±0.2 %), auto 2× at key moments, Skip to next event, Coaching Mode and red colour for new influx during the kill.' },
   { v: '0.2.3', notes: 'No kill mud mixing step: the kill pit is ready with the KMW from your kill sheet as soon as you accept it.' },
   { v: '0.2.2', notes: 'Coaching Mode warnings (shut-in mistakes, casing pressure near MAASP with gas below the shoe), stroke milestones on the panel, 30× speed.' },
   { v: '0.2.1', notes: 'Feels like an installed app (no pull-to-refresh), better layout on phones, notes on supported devices.' },

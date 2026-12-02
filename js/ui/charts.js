@@ -11,7 +11,7 @@ function fit(canvas) {
   return { ctx, w, h: hgt };
 }
 
-const C = { omw: '#3a4250', kmw: '#f2a93b', gas: '#5ab0f0', water: '#4fd1c5', obm: '#a99cff', steel: '#9aa3ae', bg: '#1b1f25', text: '#9aa3ae', casing: '#c3c9d1' };
+const C = { omw: '#3a4250', kmw: '#f2a93b', gas: '#5ab0f0', gasNew: '#f0705a', water: '#4fd1c5', obm: '#a99cff', steel: '#9aa3ae', bg: '#1b1f25', text: '#9aa3ae', casing: '#c3c9d1' };
 
 function mudColor(rho, omw, kmw) {
   if (!kmw || kmw <= omw) return Math.abs(rho - omw) < 0.05 ? C.omw : (rho > omw ? C.kmw : '#566070');
@@ -36,7 +36,7 @@ export function drawWell(canvas, sim, { kmw = null } = {}) {
   for (const it of sim.ann) {
     if (it.dTop === undefined) continue;
     const y0 = y(it.dTop), y1 = Math.max(y(it.dBot), y0 + (it.k === 'G' ? 2 : 0.5));
-    ctx.fillStyle = it.k === 'G' ? C.gas : it.w ? C.water : it.nd > 1e-4 ? C.obm : mudColor(it.rho, omw, kmw);
+    ctx.fillStyle = it.k === 'G' ? ((it.ns || 0) > 0.5 * it.n ? C.gasNew : C.gas) : it.w ? C.water : it.nd > 1e-4 ? C.obm : mudColor(it.rho, omw, kmw);
     ctx.fillRect(xL, y0, holeW, y1 - y0);
   }
   // pipe

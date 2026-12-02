@@ -76,7 +76,11 @@ export class Coach {
       const c = this.circ;
       const p = sim.pumps[sim.activePump];
       const killSpm = this.killSpm();
-      if (!c.ready && p.spm >= killSpm - 0.5 && sim.t - c.t0 > 20) { c.ready = true; c.dp0 = L.spp; }
+      // read the actual ICP only after the pump has run steadily at kill rate for 15 s (gauge delay, transients)
+      if (!c.ready) {
+        if (p.spm >= killSpm - 0.5) { c.atRate ??= sim.t; if (sim.t - c.atRate >= 15) { c.ready = true; c.dp0 = L.spp; } }
+        else c.atRate = null;
+      }
       c.done = sim.counters.strokesTotal - c.startTotal;
       if (sheet && c.atBitDp === null && c.done >= sheet.stkBit && c.ready) c.atBitDp = L.spp;
       if (!pumpOn && p.spm < 1) {
@@ -181,4 +185,25 @@ export function maaspCheck({ cp, maasp, gasTop, shoe, sealed, shown = 0 }) {
   if (r < 0.8) return { level: 0, show: false, reset: true };
   const level = r >= 1 ? 2 : r >= 0.9 ? 1 : 0;
   return { level, show: level > shown, reset: false };
+}
+
+/**
+ * Secondary influx coaching during the kill.
+ * state = { shown, quietSince } ; returns { show, state }.
+ * Shows once when the formation starts feeding meaningfully (inflow above 0.15 bbl/min, roughly 30-40 psi
+ * underbalance) after the kill has started; smaller ripples are left to the debrief.
+ * re-arms after two minutes without inflow.
+ */
+export const INFLUX_ALERT = 0.15; // bbl/min
+export function influxCheck({ killing, sealed, qinf, t, state = { shown: false, quietSince: null } }) {
+  const s = { ...state };
+  if (!killing || !sealed) return { show: false, state: s };
+  if (qinf > INFLUX_ALERT) {
+    s.quietSince = null;
+    if (!s.shown) { s.shown = true; return { show: true, state: s }; }
+    return { show: false, state: s };
+  }
+  if (s.quietSince === null) s.quietSince = t;
+  if (s.shown && t - s.quietSince >= 120) s.shown = false;
+  return { show: false, state: s };
 }

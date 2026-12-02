@@ -47,6 +47,9 @@ button { cursor: pointer; }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.grid6 { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; }
+.grid6 .btn { padding: 0 4px; min-width: 0; font-size: 13px; }
+.btn.fine { color: var(--teal); }
 
 .btn { white-space: nowrap; font-size: 14px; font-weight: 600; color: var(--text); background: var(--btn); border: 1px solid var(--line2); border-radius: 8px; min-height: 44px; min-width: 44px; padding: 0 12px; user-select: none; touch-action: manipulation; transition: background .1s, border-color .1s; }
 .btn:active { background: #2c313a; }
@@ -332,3 +335,6 @@ table.sched tr.cur td { color: var(--amber); font-weight: 700; }
 .coachitem { background: #12191a; border: 1px solid #23403c; border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
 .coachitem .t { font-weight: 700; }
 .coachitem .do { color: var(--text); }
+
+.skipbtn { color: var(--teal); border-color: #2f6f64; }
+.skipbtn.sel { background: var(--teal); color: #111; border-color: var(--teal); }

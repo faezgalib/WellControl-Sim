@@ -130,3 +130,34 @@ test('MAASP coaching triggers only with gas below the shoe', async () => {
   assert.equal(maaspCheck({ ...base, cp: 950, gasTop: 8000, sealed: false }).show, false);
   assert.equal(maaspCheck({ ...base, cp: 700, gasTop: 8000 }).reset, true);            // below 80 %: re-arm
 });
+
+test('secondary influx coaching fires once and re-arms after a quiet spell', async () => {
+  const { influxCheck } = await import('../js/core/procedure.js');
+  let st;
+  let r = influxCheck({ killing: false, sealed: true, qinf: 0.5, t: 0 });
+  assert.equal(r.show, false, 'not before the kill starts');
+  r = influxCheck({ killing: true, sealed: true, qinf: 0.02, t: 10 }); st = r.state; assert.equal(r.show, false);
+  r = influxCheck({ killing: true, sealed: true, qinf: 0.2, t: 20, state: st }); st = r.state; assert.equal(r.show, true);
+  r = influxCheck({ killing: true, sealed: true, qinf: 0.3, t: 25, state: st }); st = r.state; assert.equal(r.show, false, 'no repeat while feeding');
+  r = influxCheck({ killing: true, sealed: true, qinf: 0, t: 30, state: st }); st = r.state;
+  r = influxCheck({ killing: true, sealed: true, qinf: 0.1, t: 60, state: st }); st = r.state; assert.equal(r.show, false, 'small ripple below the alert level');
+  r = influxCheck({ killing: true, sealed: true, qinf: 0.2, t: 100, state: st }); st = r.state; assert.equal(r.show, false, 'still within quiet window');
+  r = influxCheck({ killing: true, sealed: true, qinf: 0, t: 110, state: st }); st = r.state;
+  r = influxCheck({ killing: true, sealed: true, qinf: 0, t: 240, state: st }); st = r.state;
+  r = influxCheck({ killing: true, sealed: true, qinf: 0.2, t: 250, state: st }); assert.equal(r.show, true, 're-armed after 2 min quiet');
+});
+
+test('gas entering after the kill starts is tracked as secondary influx', () => {
+  const sc = makeScenario({ seed: 1234, lineupCheck: false });
+  const sim = new Sim(sc);
+  shutInWell(sim); run(sim, 300);
+  const nsBefore = sim.ann.reduce((a, x) => a + (x.ns || 0), 0);
+  assert.equal(nsBefore, 0, 'no secondary gas before the kill');
+  // start the kill with the choke wide open: BHP drops and new gas enters
+  sim.cmd('choke', { set: 100 }); sim.cmd('pump', { on: true }); sim.cmd('pumpRate', { set: 30 });
+  run(sim, 600);
+  const ns = sim.ann.reduce((a, x) => a + (x.ns || 0), 0);
+  const n = sim.ann.reduce((a, x) => a + (x.k === 'G' ? x.n : 0), 0);
+  assert.ok(sim.counters.influxAfterSeal > 0.5, 'new influx entered');
+  assert.ok(ns > 0 && ns <= n + 1e-9, `secondary moles ${ns} within total ${n}`);
+});

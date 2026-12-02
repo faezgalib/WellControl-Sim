@@ -1,7 +1,8 @@
 // Keep in sync with version.json (checked by tests).
-export const APP_VERSION = '0.2.3';
-export const RELEASE_DATE = '2026-11-30';
+export const APP_VERSION = '0.2.4';
+export const RELEASE_DATE = '2026-12-02';
 export const RELEASE_NOTES = [
+  { v: '0.2.4', notes: 'Smoother gas-at-surface behaviour, fine choke steps (±0.2 %), slower hold, automatic 2× when gas nears the surface.' },
   { v: '0.2.3', notes: 'No kill mud mixing step: the kill pit is ready with the KMW from your kill sheet as soon as you accept it.' },
   { v: '0.2.2', notes: 'Coaching Mode warnings (shut-in mistakes, casing pressure near MAASP with gas below the shoe), stroke milestones on the panel, 30× speed.' },
   { v: '0.2.1', notes: 'Feels like an installed app (no pull-to-refresh), better layout on phones, notes on supported devices.' },

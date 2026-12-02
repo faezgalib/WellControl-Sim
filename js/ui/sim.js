@@ -19,13 +19,14 @@ export function simScreen(app, scen, opts = {}) {
   };
   ses.coach = new Coach(ses);
   let speed = 1, paused = false, tab = 'kill', showSteps = false, trendWin = 1800, ctrlChoke = null;
-  let maaspShown = 0;
+  let maaspShown = 0, slowedForGas = false;
   let raf = 0, lastFrame = performance.now(), acc = 0, lastUi = 0, seenEvents = 0, wakeLock = null, ended = false;
   const R = {};
 
   // ---------- layout ----------
   const scenChip = `${scen.mode === 'drilling' ? 'Drilling' : 'Tripping'} · ${scen.mud.type} ${scen.mud.rho.toFixed(1)} ppg · ${scen.influx === 'gas' ? 'Gas' : 'Salt water'} kick${scen.floatValve ? ' · Float' : ''}`;
-  const speedBtns = SPEEDS.map((s) => h('button', { type: 'button', class: 'btn sm' + (s === 1 ? ' sel' : ''), onClick: () => { speed = s; speedBtns.forEach((b, i) => b.classList.toggle('sel', SPEEDS[i] === s)); } }, `${s}×`));
+  const setSpeed = (v) => { speed = v; speedBtns.forEach((b, i) => b.classList.toggle('sel', SPEEDS[i] === v)); };
+  const speedBtns = SPEEDS.map((s) => h('button', { type: 'button', class: 'btn sm' + (s === 1 ? ' sel' : ''), onClick: () => setSpeed(s) }, `${s}×`));
   R.pause = h('button', { type: 'button', class: 'btn sm', onClick: () => { paused = !paused; R.pause.textContent = paused ? 'Resume' : 'Pause'; R.pause.classList.toggle('sel', paused); } }, 'Pause');
   R.coachBtn = h('button', { type: 'button', class: 'btn sm on', onClick: () => { ses.coachOn = !ses.coachOn; refreshCoachVis(); } }, 'Coach ON');
 
@@ -139,8 +140,8 @@ export function simScreen(app, scen, opts = {}) {
       h('div', { class: 'row' }, h('div', { class: 'lbl grow' }, 'Remote choke'), R.chokeSel),
       h('div', { class: 'row' }, R.chokePos, h('div', { class: 'grow' }), R.chokeNote),
       h('div', { class: 'pbar' }, R.chokeBar),
-      h('div', { class: 'grid4' }, [-5, -1, 1, 5].map((d) => h('button', { type: 'button', class: 'btn', onClick: () => nudge(d), 'aria-label': `Choke ${d > 0 ? 'open' : 'close'} ${Math.abs(d)} percent` }, (d > 0 ? '+' : '−') + Math.abs(d)))),
-      h('div', { class: 'grid2' }, holdButton('Hold · Close', () => nudge(-0.6)), holdButton('Hold · Open', () => nudge(0.6))),
+      h('div', { class: 'grid6' }, [-5, -1, -0.2, 0.2, 1, 5].map((d) => h('button', { type: 'button', class: 'btn' + (Math.abs(d) < 1 ? ' fine' : ''), onClick: () => nudge(d), 'aria-label': `Choke ${d > 0 ? 'open' : 'close'} ${Math.abs(d)} percent` }, (d > 0 ? '+' : '−') + Math.abs(d)))),
+      h('div', { class: 'grid2' }, holdButton('Hold · Close', () => nudge(-0.15)), holdButton('Hold · Open', () => nudge(0.15))),
       h('div', { class: 'kv' }, h('span', {}, 'Choke returns since reset'), h('span', { class: 'row', style: { gap: '6px' } }, R.returns, h('button', { type: 'button', class: 'btn sm', style: { minHeight: '30px' }, onClick: () => sim.cmd('resetReturns') }, 'Reset'))));
 
     R.pumpSel = [0, 1].map((i) => h('button', { type: 'button', class: 'btn sm', onClick: () => { sim.cmd('selectPump', i); updateControls(); } }, `Pump #${i + 1}`));
@@ -410,6 +411,13 @@ export function simScreen(app, scen, opts = {}) {
     setArc(R.dpArc, dp ?? 0, scaleFor(Math.max(dp ?? 0, tgt?.kind === 'dp' ? tgt.psi : 0)), tgt?.kind === 'dp' ? tgt.psi : null);
     setArc(R.cpArc, cp, scaleFor(Math.max(cp, tgt?.kind === 'cp' ? tgt.psi : 0)), tgt?.kind === 'cp' ? tgt.psi : null);
     const sv = ses.sheet.accepted ? ses.sheet.values : null;
+    // gas near the surface changes things within seconds: drop to 2x once per approach so it can be handled
+    const gTop = L.gasTopDepth;
+    if (gTop === null || gTop === undefined || gTop > 2000) slowedForGas = false;
+    else if (!slowedForGas && gTop < 1000 && L.sealed && speed > 2) {
+      slowedForGas = true; setSpeed(2);
+      toast('Gas within 1,000 ft of surface — speed set to 2×. Small choke moves now.');
+    }
     const maaspNow = sv ? (sim.pits.suction === 'kill' && sim.killStart ? sv.newMaasp : sv.maasp) : L.maaspTrue;
     if (ses.coachOn && !paused && !document.querySelector('.modal')) {
       const mc = maaspCheck({ cp: L.cp, maasp: maaspNow, gasTop: L.gasTopDepth, shoe: sim.geo.shoe, sealed: L.sealed, shown: maaspShown });
@@ -493,7 +501,7 @@ export function simScreen(app, scen, opts = {}) {
       const id = ctrlChoke ?? (sim.activeChoke() === sim.chokes.B ? 'B' : 'A');
       const c = sim.chokes[id];
       R.chokeSel.forEach((b, i) => b.classList.toggle('sel', ['A', 'B'][i] === id));
-      R.chokePos.replaceChildren(fmt(c.pos, c.pos < 10 ? 1 : 0), h('small', {}, '% open'));
+      R.chokePos.replaceChildren(fmt(c.pos, 1), h('small', {}, '% open'));
       R.chokeBar.style.width = `${c.pos}%`;
       R.chokeNote.textContent = !c.iso ? `Line isolated` : (Math.abs(c.target - c.pos) > 0.3 ? `→ ${fmt(c.target, 0)}%` : (sim.hcr.open ? '' : 'HCR closed'));
       R.returns.textContent = `${fmt(sim.counters.returns, 1)} bbl`;

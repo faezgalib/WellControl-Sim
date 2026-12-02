@@ -144,7 +144,8 @@ export class Sim {
     let u = 0, d = 0, p = P, total = 0;
     let pShoe = null, pBit = null, gasTopDepth = null;
     // composition of the top MIX_VOL bbl (what reaches the choke next)
-    const MIX_VOL = 2;
+    // gas and mud reach the choke as a dispersed mixture, not as sharp slugs: average over ~10 bbl
+    const MIX_VOL = this.mixVol ?? 10;
     let mixV = 0, mixGas = 0, mixMass = 0;
     const mix = (vol, rho, isGas) => {
       const take = Math.min(vol, MIX_VOL - mixV);
@@ -380,7 +381,7 @@ export class Sim {
     // gas bubbles separated by a small liquid slug behave as one swarm: merge them
     for (let i = 0; i < a.length - 2; i++) {
       if (a[i].k !== 'G') continue;
-      while (i + 2 < a.length && a[i + 1].k === 'L' && a[i + 1].v < 3 && a[i + 2].k === 'G') {
+      while (i + 2 < a.length && a[i + 1].k === 'L' && a[i + 1].v < (this.swarmVol ?? 3) && a[i + 2].k === 'G') {
         a[i].n += a[i + 2].n; a[i].bo = a[i].bo || a[i + 2].bo;
         const liq = a[i + 1];
         a.splice(i + 1, 2);

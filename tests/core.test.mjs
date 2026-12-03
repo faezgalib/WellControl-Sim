@@ -189,3 +189,21 @@ test("Driller's 2nd circulation: kill mud fills the whole annulus by one cycle (
   const light = r.sim.ann.filter((x) => x.k === 'L' && x.rho < kmw - 0.05).reduce((a, x) => a + x.v, 0);
   assert.ok(light < 1, `${light.toFixed(1)} bbl of lighter mud still in the annulus after 1 cycle + 200 stk`);
 });
+
+test('1 cycle strokes = surface-to-bit + bottoms-up', () => {
+  for (const seed of [1, 42, 77, 4242]) {
+    const sc = makeScenario({ seed });
+    const { values: v } = solveSheet(sc, { sidpp: 500, sicp: 700, gain: 10 });
+    assert.equal(v.stkTotal, v.stkBit + v.stkBu, `seed ${seed}`);
+  }
+});
+
+test('fully open choke: small loss at kill rate, unchanged trim below 85 %', () => {
+  const sc = makeScenario({ seed: 1234, lineupCheck: false });
+  const sim = new Sim(sc);
+  const c = { pos: 100, factor: 1 };
+  const loss = (q, rho, pos) => rho * (q / sim.chokeG({ ...c, pos })) ** 2;
+  const full = loss(3.57, 12.1, 100);
+  assert.ok(full > 8 && full < 25, `full-open loss ${full.toFixed(1)} psi`);
+  assert.ok(Math.abs(sim.chokeG({ ...c, pos: 60 }) - 1.66 * 0.6 ** 1.5) < 1e-9, 'mid-range trim unchanged');
+});

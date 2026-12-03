@@ -24,7 +24,8 @@ const UNDERSAT = 3;       // OBM: gas is spread so slug is 1/UNDERSAT saturated
 const SOUND = 4500;       // ft/s pressure wave speed in mud
 const POPOFF = 5000;      // pump relief valve, psi
 const WATER_RHO = 8.6;
-const CHOKE_GMAX = 1.66;  // bbl/min per sqrt(psi/ppg) at 100% open
+const CHOKE_GMAX = 1.66;  // bbl/min per sqrt(psi/ppg): main trim (x^1.5)
+const CHOKE_GTOP = 1.55;  // extra opening in the last 15 % only: fully open loss ≈ 15 psi at 3.6 bbl/min of 12 ppg mud
 const FLOWLINE_G = 15;
 const SPLIT = { ann: 0.05, str: 0.45, bit: 0.5 };
 
@@ -122,7 +123,7 @@ export class Sim {
     return seal ? { sealed: true, leak: 0 } : { sealed: false, leak };
   }
 
-  chokeG(c) { return CHOKE_GMAX * Math.pow(clamp(c.pos, 0, 100) / 100, 1.5) * c.factor; }
+  chokeG(c) { const x = clamp(c.pos, 0, 100) / 100, u = Math.max(0, (x - 0.85) / 0.15); return (CHOKE_GMAX * Math.pow(x, 1.5) + CHOKE_GTOP * u * u) * c.factor; }
 
   outletG() {
     const s = this.sealed();

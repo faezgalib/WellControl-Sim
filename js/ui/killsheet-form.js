@@ -31,7 +31,6 @@ export function killSheetView(scen, state, { mode = 'sim', onAccept = null, onCl
     kv('Ann. cap. OH × DC', `${annCapacity(w.hole, w.dc.od).toFixed(5)} bbl/ft`),
     kv('Ann. cap. OH × DP/HWDP', `${annCapacity(w.hole, w.dp.od).toFixed(5)} bbl/ft`),
     kv('Ann. cap. Casing × DP', `${annCapacity(w.shoe.id, w.dp.od).toFixed(5)} bbl/ft`),
-    kv('Surface line volume', `${w.surfLine} bbl`),
     kv('Pump output', `${scen.pumpOutput} bbl/stk`),
     kv('Current mud density', `${scen.mud.rho.toFixed(1)} ppg`),
     kv('LOT surface pressure', `${fmt(scen.lot.psi)} psi`),

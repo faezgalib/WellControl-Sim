@@ -105,7 +105,7 @@ export class Coach {
       tobit: () => this.circDone[1] || (circ && sheet && circ.done >= sheet.stkBit),
       tosurf: () => this.circDone[1] || (circ && sheet && circ.done >= sheet.stkTotal),
       stop: () => (this.circDone[1] || this.circDone[2]) && !pumpOn && L.spp !== null && L.spp < 25 && L.cp < 25,
-      open: () => sim.ended,
+      open: () => sim.ended || this.flowStatic === true,
       startup1: () => (circ?.n === 1 && circ.ready) || this.circDone[1],
       circ1: () => this.circDone[1] || (circ?.n === 1 && sheet && circ.done >= sheet.stkTotal),
       stop1: () => this.circDone[1] && !pumpOn,
@@ -206,4 +206,21 @@ export function influxCheck({ killing, sealed, qinf, t, state = { shown: false, 
   if (s.quietSince === null) s.quietSince = t;
   if (s.shown && t - s.quietSince >= 120) s.shown = false;
   return { show: false, state: s };
+}
+
+/**
+ * Flow check after the kill. The well must be open (BOP or choke) with the pump off.
+ * Static for FLOWCHECK_SEC -> 'static'. Flow above FLOW_ALERT for 60 s -> 'flowing'.
+ * Closing the well or starting the pump restarts the check.
+ */
+export const FLOWCHECK_SEC = 900; // 15 min
+export const FLOW_ALERT = 0.05;   // bbl/min
+export function flowCheckStep({ ready, open, flow, t, state = null }) {
+  if (!ready || !open) return null;
+  const s = state ? { ...state } : { t0: t, flowSince: null, result: null };
+  if (s.result) return s;
+  if (flow > FLOW_ALERT) { s.flowSince ??= t; if (t - s.flowSince >= 60) s.result = 'flowing'; }
+  else s.flowSince = null;
+  if (!s.result && t - s.t0 >= FLOWCHECK_SEC) s.result = 'static';
+  return s;
 }

@@ -161,3 +161,22 @@ test('gas entering after the kill starts is tracked as secondary influx', () => 
   assert.ok(sim.counters.influxAfterSeal > 0.5, 'new influx entered');
   assert.ok(ns > 0 && ns <= n + 1e-9, `secondary moles ${ns} within total ${n}`);
 });
+
+test('flow check: static well passes after 15 min, flowing well fails', async () => {
+  const { flowCheckStep, FLOWCHECK_SEC } = await import('../js/core/procedure.js');
+  const run = (flowAt) => { let s = null; for (let t = 0; t <= FLOWCHECK_SEC + 5; t += 1) { s = flowCheckStep({ ready: true, open: true, flow: flowAt(t), t, state: s }); if (s.result) return s; } return s; };
+  assert.equal(run(() => 0).result, 'static');
+  assert.equal(run((t) => (t > 100 ? 0.3 : 0)).result, 'flowing');
+  assert.equal(run((t) => (t % 50 < 5 ? 0.3 : 0)).result, 'static', 'short blips are not a flow');
+  assert.equal(flowCheckStep({ ready: true, open: false, flow: 0, t: 10, state: { t0: 0, flowSince: null, result: null } }), null, 'closing the well resets');
+});
+
+test("after a Driller's kill the open well is static (real flow check)", async () => {
+  const { flowCheckStep } = await import('../js/core/procedure.js');
+  const sc = makeScenario({ seed: 1234, lineupCheck: false, weightUpMin: 20 });
+  const { sim } = runKill(sc, { method: 'drillers' });
+  sim.cmd('choke', { set: 100 }); sim.cmd('bop', { el: 'upr', close: false });
+  let s = null;
+  for (let i = 0; i < 960 / sim.dt && !s?.result; i++) { sim.step(); s = flowCheckStep({ ready: true, open: true, flow: Math.max(0, sim.last.flowOut), t: sim.t, state: s }); }
+  assert.equal(s?.result, 'static', `flow out ${sim.last.flowOut}`);
+});

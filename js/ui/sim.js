@@ -1,6 +1,6 @@
 import { h, svg, clear, fmt, fmtTime, toast, modal, holdButton } from './dom.js';
 import { Sim, BOP_LABEL } from '../core/engine.js';
-import { Coach, maaspCheck, influxCheck, INFLUX_ALERT } from '../core/procedure.js';
+import { Coach, maaspCheck, influxCheck, INFLUX_ALERT, flowCheckStep, FLOWCHECK_SEC } from '../core/procedure.js';
 import { analyse } from '../core/analysis.js';
 import { schedule, scheduleAt } from '../core/killsheet.js';
 import { drawWell, drawTrend } from './charts.js';
@@ -19,7 +19,7 @@ export function simScreen(app, scen, opts = {}) {
   };
   ses.coach = new Coach(ses);
   let speed = 1, paused = false, tab = 'kill', showSteps = false, trendWin = 1800, ctrlChoke = null;
-  let maaspShown = 0, slowedForGas = false, influxState = { shown: false, quietSince: null }, lastStk = 0, skip = null;
+  let maaspShown = 0, slowedForGas = false, influxState = { shown: false, quietSince: null }, lastStk = 0, skip = null, fc = null, fcDone = false;
   let raf = 0, lastFrame = performance.now(), acc = 0, lastUi = 0, seenEvents = 0, wakeLock = null, ended = false;
   const R = {};
 
@@ -474,6 +474,7 @@ export function simScreen(app, scen, opts = {}) {
     R.coachStep.textContent = ses.coachOn ? `Step ${view.idx + 1} of ${view.steps.length}` : 'Coach off';
     R.coachTitle.textContent = ses.coachOn ? view.cur?.t ?? '' : 'No hints — read your gauges';
     R.coachHint.textContent = ses.coachOn ? view.hint : '';
+    flowCheck(L);
     if (ses.coachOn) {
       const live = sim.kickActive;
       const m = live ? L.bhp - L.pform : 0;
@@ -510,6 +511,44 @@ export function simScreen(app, scen, opts = {}) {
 
     // automatic end: well out of control
     if ((scen.mode === 'drilling' && L.pitGain > 150) || sim.flags.sheared) finish(sim.flags.sheared ? 'Pipe sheared' : 'Well control lost: pit gain over 150 bbl');
+  }
+
+  // Flow check after the last circulation: pump off and the well open to the flowline or the choke.
+  function flowCheck(L) {
+    const c = ses.coach;
+    const lastCirc = sim.method === 'drillers' ? 2 : 1;
+    const ready = !!sim.method && !!c.circDone?.[lastCirc] && sim.pumpRate() === 0;
+    const chokeOpen = sim.hcr.open && Object.values(sim.chokes).some((k) => k.iso && k.pos > 10);
+    const open = !L.sealed || chokeOpen;
+    if (fcDone && fc?.result === 'flowing' && !(ready && open)) { fcDone = false; fc = null; }
+    const prev = fc;
+    fc = fcDone ? fc : flowCheckStep({ ready, open, flow: Math.max(0, L.flowOut), t: sim.t, state: fc });
+    if (!fc) { if (prev && !prev.result) toast('Flow check interrupted — it restarts when the well is open again with the pump off.'); return; }
+    if (!prev) toast('Flow check started: 15 min with the well open. Watch flow out. Use 20–30× to speed it up.');
+    if (!fc.result) {
+      const txt = `Flow check ${fmtTime(sim.t - fc.t0).slice(3)} / ${fmtTime(FLOWCHECK_SEC).slice(3)} — flow out ${fmt(Math.max(0, L.flowOut), 2)} bbl/min${fc.flowSince !== null ? ' — FLOW SEEN' : ''}`;
+      if (ses.coachOn) R.coachHint.textContent = txt; else R.lastLog.textContent = txt;
+      return;
+    }
+    if (fcDone || paused || document.querySelector('.modal')) return;
+    fcDone = true;
+    if (fc.result === 'static') {
+      c.flowStatic = true;
+      sim.log('info', 'Flow check: well static for 15 min');
+      const m = modal([h('h2', {}, 'Flow check complete — well is static'),
+        h('p', {}, `No flow for 15 minutes with the well open and the pump off. SIDPP ${fmt(L.spp ?? 0)} psi, SICP ${fmt(L.cp)} psi before opening. The well is killed.`),
+        h('p', { class: 'small muted' }, 'Next on the rig: line up to circulate conventionally and condition the mud. That is the end of this exercise.'),
+        h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onClick: () => m.close() }, 'Keep going'),
+          h('button', { type: 'button', class: 'btn primary', onClick: () => { m.close(); finish('Well killed — flow check static'); } }, 'End & debrief'))]);
+    } else {
+      sim.log('info', 'Flow check: well is flowing');
+      if (ses.coachOn) coaching([{
+        title: 'Flow check failed — the well is flowing',
+        why: `Flow out has stayed above zero for a minute with the pump off (${fmt(L.flowOut, 2)} bbl/min). The well is not dead: kill mud is not all the way round, gas or influx is still in the hole, or the kill mud is too light.`,
+        fix: 'Shut the well in again (close the BOP or the choke), read SIDPP and SICP, then circulate again with kill mud before another flow check.',
+      }], null, { info: true });
+      else toast('Flow check: the well is flowing', 'warn');
+    }
   }
 
   function renderSteps(view) {

@@ -406,6 +406,26 @@ export class Sim {
     }
     // keep list bounded
     while (a.length > 90) {
+      // first choice: fold the smallest gas item into its nearest gas neighbour. Tiny bubbles barely move
+      // and this keeps the kill mud / old mud boundary sharp.
+      let gi = -1, gn = Infinity;
+      for (let i = 0; i < a.length; i++) {
+        if (a[i].k !== 'G') continue;
+        const hasNb = (i >= 2 && a[i - 2].k === 'G') || (i + 2 < a.length && a[i + 2].k === 'G');
+        if (hasNb && a[i].n < gn) { gn = a[i].n; gi = i; }
+      }
+      if (gi >= 0) {
+        const g = a[gi];
+        const lo = gi >= 2 && a[gi - 2].k === 'G' ? a[gi - 2] : null, hi = gi + 2 < a.length && a[gi + 2].k === 'G' ? a[gi + 2] : null;
+        const into = !lo ? hi : !hi ? lo : (lo.n >= hi.n ? lo : hi);
+        into.n += g.n; into.ns = (into.ns || 0) + (g.ns || 0); into.bo = into.bo || g.bo;
+        a.splice(gi, 1);
+        const x = a[gi - 1], y = a[gi];
+        if (x && y && x.k === 'L' && y.k === 'L' && !!x.w === !!y.w && (x.nd > 1e-6) === (y.nd > 1e-6) && Math.abs(x.rho - y.rho) < 0.004) {
+          const v = x.v + y.v; x.rho = (x.rho * x.v + y.rho * y.v) / v; x.v = v; x.nd += y.nd; a.splice(gi, 1);
+        }
+        continue;
+      }
       let best = -1, bd = Infinity;
       for (let i = 0; i < a.length - 1; i++) {
         if (a[i].k === 'L' && a[i + 1].k === 'L' && !!a[i].w === !!a[i + 1].w && (a[i].nd > 1e-6) === (a[i + 1].nd > 1e-6)) {

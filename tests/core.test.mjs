@@ -180,3 +180,12 @@ test("after a Driller's kill the open well is static (real flow check)", async (
   for (let i = 0; i < 960 / sim.dt && !s?.result; i++) { sim.step(); s = flowCheckStep({ ready: true, open: true, flow: Math.max(0, sim.last.flowOut), t: sim.t, state: s }); }
   assert.equal(s?.result, 'static', `flow out ${sim.last.flowOut}`);
 });
+
+test("Driller's 2nd circulation: kill mud fills the whole annulus by one cycle (no smearing)", () => {
+  // seed 4242 leaves many small secondary bubbles in the hole, which used to overflow the slice list
+  const sc = makeScenario({ seed: 4242, lineupCheck: false });
+  const r = runKill(sc, { method: 'drillers' });
+  const kmw = r.sheet.values.kmw;
+  const light = r.sim.ann.filter((x) => x.k === 'L' && x.rho < kmw - 0.05).reduce((a, x) => a + x.v, 0);
+  assert.ok(light < 1, `${light.toFixed(1)} bbl of lighter mud still in the annulus after 1 cycle + 200 stk`);
+});

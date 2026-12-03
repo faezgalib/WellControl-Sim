@@ -2,7 +2,7 @@
 export const APP_VERSION = '0.2.5';
 export const RELEASE_DATE = '2026-12-03';
 export const RELEASE_NOTES = [
-  { v: '0.2.5', notes: 'Flow check at the end of the kill: 15 minutes with the well open and the pump off, then "well static" ends the exercise with the debrief. A failed flow check gets a Coaching Mode card.' },
+  { v: '0.2.5', notes: 'Flow check at the end of the kill (15 min, well static ends the exercise). Fix: kill mud now reaches surface at 1 cycle when small gas bubbles are spread in the annulus (casing pressure near zero at the end of the kill).' },
   { v: '0.2.4', notes: 'Smoother gas at surface, fine choke steps (±0.2 %), auto 2× at key moments, Skip to next event, Coaching Mode and red colour for new influx during the kill.' },
   { v: '0.2.3', notes: 'No kill mud mixing step: the kill pit is ready with the KMW from your kill sheet as soon as you accept it.' },
   { v: '0.2.2', notes: 'Coaching Mode warnings (shut-in mistakes, casing pressure near MAASP with gas below the shoe), stroke milestones on the panel, 30× speed.' },

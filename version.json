@@ -1,1 +1,1 @@
-{ "version": "0.2.5", "date": "2026-12-03", "notes": "Flow check at the end of the kill: 15 minutes with the well open and the pump off, then \"well static\" ends the exercise with the debrief. A failed flow check gets a Coaching Mode card." }
+{ "version": "0.2.5", "date": "2026-12-03", "notes": "Flow check at the end of the kill (15 min, well static ends the exercise). Fix: kill mud now reaches surface at 1 cycle when small gas bubbles are spread in the annulus (casing pressure near zero at the end of the kill)." }

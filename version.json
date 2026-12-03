@@ -1,1 +1,1 @@
-{ "version": "0.2.4", "date": "2026-12-02", "notes": "Smoother gas at surface, fine choke steps (±0.2 %), auto 2× at key moments, Skip to next event, Coaching Mode and red colour for new influx during the kill." }
+{ "version": "0.2.5", "date": "2026-12-03", "notes": "Flow check at the end of the kill (15 min, well static ends the exercise). Fixes: kill mud reaches surface at 1 cycle (casing pressure near zero at the end of the kill); fully open choke loss ~15 psi instead of ~55 psi; 1 cycle strokes = surface-to-bit + bottoms-up." }

@@ -161,3 +161,49 @@ test('gas entering after the kill starts is tracked as secondary influx', () => 
   assert.ok(sim.counters.influxAfterSeal > 0.5, 'new influx entered');
   assert.ok(ns > 0 && ns <= n + 1e-9, `secondary moles ${ns} within total ${n}`);
 });
+
+test('flow check: static well passes after 15 min, flowing well fails', async () => {
+  const { flowCheckStep, FLOWCHECK_SEC } = await import('../js/core/procedure.js');
+  const run = (flowAt) => { let s = null; for (let t = 0; t <= FLOWCHECK_SEC + 5; t += 1) { s = flowCheckStep({ ready: true, open: true, flow: flowAt(t), t, state: s }); if (s.result) return s; } return s; };
+  assert.equal(run(() => 0).result, 'static');
+  assert.equal(run((t) => (t > 100 ? 0.3 : 0)).result, 'flowing');
+  assert.equal(run((t) => (t % 50 < 5 ? 0.3 : 0)).result, 'static', 'short blips are not a flow');
+  assert.equal(flowCheckStep({ ready: true, open: false, flow: 0, t: 10, state: { t0: 0, flowSince: null, result: null } }), null, 'closing the well resets');
+});
+
+test("after a Driller's kill the open well is static (real flow check)", async () => {
+  const { flowCheckStep } = await import('../js/core/procedure.js');
+  const sc = makeScenario({ seed: 1234, lineupCheck: false, weightUpMin: 20 });
+  const { sim } = runKill(sc, { method: 'drillers' });
+  sim.cmd('choke', { set: 100 }); sim.cmd('bop', { el: 'upr', close: false });
+  let s = null;
+  for (let i = 0; i < 960 / sim.dt && !s?.result; i++) { sim.step(); s = flowCheckStep({ ready: true, open: true, flow: Math.max(0, sim.last.flowOut), t: sim.t, state: s }); }
+  assert.equal(s?.result, 'static', `flow out ${sim.last.flowOut}`);
+});
+
+test("Driller's 2nd circulation: kill mud fills the whole annulus by one cycle (no smearing)", () => {
+  // seed 4242 leaves many small secondary bubbles in the hole, which used to overflow the slice list
+  const sc = makeScenario({ seed: 4242, lineupCheck: false });
+  const r = runKill(sc, { method: 'drillers' });
+  const kmw = r.sheet.values.kmw;
+  const light = r.sim.ann.filter((x) => x.k === 'L' && x.rho < kmw - 0.05).reduce((a, x) => a + x.v, 0);
+  assert.ok(light < 1, `${light.toFixed(1)} bbl of lighter mud still in the annulus after 1 cycle + 200 stk`);
+});
+
+test('1 cycle strokes = surface-to-bit + bottoms-up', () => {
+  for (const seed of [1, 42, 77, 4242]) {
+    const sc = makeScenario({ seed });
+    const { values: v } = solveSheet(sc, { sidpp: 500, sicp: 700, gain: 10 });
+    assert.equal(v.stkTotal, v.stkBit + v.stkBu, `seed ${seed}`);
+  }
+});
+
+test('fully open choke: small loss at kill rate, unchanged trim below 85 %', () => {
+  const sc = makeScenario({ seed: 1234, lineupCheck: false });
+  const sim = new Sim(sc);
+  const c = { pos: 100, factor: 1 };
+  const loss = (q, rho, pos) => rho * (q / sim.chokeG({ ...c, pos })) ** 2;
+  const full = loss(3.57, 12.1, 100);
+  assert.ok(full > 8 && full < 25, `full-open loss ${full.toFixed(1)} psi`);
+  assert.ok(Math.abs(sim.chokeG({ ...c, pos: 60 }) - 1.66 * 0.6 ** 1.5) < 1e-9, 'mid-range trim unchanged');
+});

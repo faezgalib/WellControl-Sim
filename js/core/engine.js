@@ -24,7 +24,8 @@ const UNDERSAT = 3;       // OBM: gas is spread so slug is 1/UNDERSAT saturated
 const SOUND = 4500;       // ft/s pressure wave speed in mud
 const POPOFF = 5000;      // pump relief valve, psi
 const WATER_RHO = 8.6;
-const CHOKE_GMAX = 1.66;  // bbl/min per sqrt(psi/ppg) at 100% open
+const CHOKE_GMAX = 1.66;  // bbl/min per sqrt(psi/ppg): main trim (x^1.5)
+const CHOKE_GTOP = 1.55;  // extra opening in the last 15 % only: fully open loss ≈ 15 psi at 3.6 bbl/min of 12 ppg mud
 const FLOWLINE_G = 15;
 const SPLIT = { ann: 0.05, str: 0.45, bit: 0.5 };
 
@@ -122,7 +123,7 @@ export class Sim {
     return seal ? { sealed: true, leak: 0 } : { sealed: false, leak };
   }
 
-  chokeG(c) { return CHOKE_GMAX * Math.pow(clamp(c.pos, 0, 100) / 100, 1.5) * c.factor; }
+  chokeG(c) { const x = clamp(c.pos, 0, 100) / 100, u = Math.max(0, (x - 0.85) / 0.15); return (CHOKE_GMAX * Math.pow(x, 1.5) + CHOKE_GTOP * u * u) * c.factor; }
 
   outletG() {
     const s = this.sealed();
@@ -406,6 +407,26 @@ export class Sim {
     }
     // keep list bounded
     while (a.length > 90) {
+      // first choice: fold the smallest gas item into its nearest gas neighbour. Tiny bubbles barely move
+      // and this keeps the kill mud / old mud boundary sharp.
+      let gi = -1, gn = Infinity;
+      for (let i = 0; i < a.length; i++) {
+        if (a[i].k !== 'G') continue;
+        const hasNb = (i >= 2 && a[i - 2].k === 'G') || (i + 2 < a.length && a[i + 2].k === 'G');
+        if (hasNb && a[i].n < gn) { gn = a[i].n; gi = i; }
+      }
+      if (gi >= 0) {
+        const g = a[gi];
+        const lo = gi >= 2 && a[gi - 2].k === 'G' ? a[gi - 2] : null, hi = gi + 2 < a.length && a[gi + 2].k === 'G' ? a[gi + 2] : null;
+        const into = !lo ? hi : !hi ? lo : (lo.n >= hi.n ? lo : hi);
+        into.n += g.n; into.ns = (into.ns || 0) + (g.ns || 0); into.bo = into.bo || g.bo;
+        a.splice(gi, 1);
+        const x = a[gi - 1], y = a[gi];
+        if (x && y && x.k === 'L' && y.k === 'L' && !!x.w === !!y.w && (x.nd > 1e-6) === (y.nd > 1e-6) && Math.abs(x.rho - y.rho) < 0.004) {
+          const v = x.v + y.v; x.rho = (x.rho * x.v + y.rho * y.v) / v; x.v = v; x.nd += y.nd; a.splice(gi, 1);
+        }
+        continue;
+      }
       let best = -1, bd = Infinity;
       for (let i = 0; i < a.length - 1; i++) {
         if (a[i].k === 'L' && a[i + 1].k === 'L' && !!a[i].w === !!a[i + 1].w && (a[i].nd > 1e-6) === (a[i + 1].nd > 1e-6)) {

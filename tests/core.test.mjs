@@ -207,3 +207,47 @@ test('fully open choke: small loss at kill rate, unchanged trim below 85 %', () 
   assert.ok(full > 8 && full < 25, `full-open loss ${full.toFixed(1)} psi`);
   assert.ok(Math.abs(sim.chokeG({ ...c, pos: 60 }) - 1.66 * 0.6 ** 1.5) < 1e-9, 'mid-range trim unchanged');
 });
+
+test('choke change: casing pressure answers first, drill pipe pressure after the gauge lag', () => {
+  // circulate through the choke with the BOP closed and no kick
+  const sc = makeScenario({ seed: 1234, lineupCheck: false });
+  sc.kickStart = 1e9;
+  const sim = new Sim(sc);
+  sim.cmd('rotary', false); sim.cmd('pickUp');
+  sim.cmd('chokeIso', { id: 'A', open: true }); sim.cmd('choke', { id: 'A', set: 30 });
+  sim.cmd('bop', { el: 'upr', close: true }); run(sim, 10); sim.cmd('hcr', true);
+  sim.cmd('pumpRate', { set: sc.scr[0].spm }); run(sim, 900);
+  const cp0 = sim.last.cp, dp0 = sim.last.spp, lag = sim.dpLag();
+  assert.ok(lag > 6 && lag < 15, `lag ${lag} s`);
+  sim.cmd('choke', { set: 27 });
+  run(sim, 3);
+  assert.ok(sim.last.cp - cp0 >= 3, `CP up within 3 s (${(sim.last.cp - cp0).toFixed(1)})`);
+  assert.ok(Math.abs(sim.last.spp - dp0) < 1, 'DP unchanged within 3 s');
+  run(sim, lag + 10);
+  assert.ok(sim.last.spp - dp0 >= 3, `DP follows after the lag (${(sim.last.spp - dp0).toFixed(1)})`);
+});
+
+test("after the 1st circulation, shut-in pressures return to the original SIDPP", () => {
+  for (const [seed, mud] of [[1234, 'WBM'], [4242, 'OBM']]) {
+    const sc = makeScenario({ seed, lineupCheck: false, mudType: mud });
+    const { sim } = runKill(sc, { method: 'drillers', stopAfter: 'circ1' });
+    run(sim, 300);
+    const trueSidpp = sc.pform - 0.052 * sc.mud.rho * sc.well.td;
+    assert.ok(Math.abs(sim.last.spp - trueSidpp) <= 20, `${seed} ${mud}: SIDPP ${sim.last.spp.toFixed(0)} vs ${trueSidpp.toFixed(0)}`);
+    assert.ok(Math.abs(sim.last.cp - sim.last.spp) <= 20, `${seed} ${mud}: SICP ${sim.last.cp.toFixed(0)} vs SIDPP ${sim.last.spp.toFixed(0)}`);
+  }
+});
+
+test('flow paddle reads 40-50 % at drilling rate; pit falls while gas is vented at the choke', () => {
+  const sc = makeScenario({ seed: 1234, lineupCheck: false });
+  const sim = new Sim(sc);
+  run(sim, 60);
+  assert.ok(sim.last.paddle >= 38 && sim.last.paddle <= 52, `paddle ${sim.last.paddle.toFixed(0)} %`);
+  let venting = 0, pitStart = null, pitEnd = null;
+  runKill(makeScenario({ seed: 1234, lineupCheck: false }), {
+    method: 'drillers', stopAfter: 'circ1',
+    onStep: (s) => { if (s.ann[s.ann.length - 1].k === 'G' || (s.last.alphaTop ?? 0) > 0.5) { venting++; pitStart ??= s.last.pitGain; pitEnd = s.last.pitGain; } },
+  });
+  assert.ok(venting > 0, 'gas reached the choke');
+  assert.ok(pitEnd < pitStart - 10, `pit fell while venting: ${pitStart.toFixed(1)} -> ${pitEnd.toFixed(1)} bbl`);
+});

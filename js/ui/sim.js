@@ -6,6 +6,7 @@ import { schedule, scheduleAt } from '../core/killsheet.js';
 import { drawWell, drawTrend } from './charts.js';
 import { killSheetView } from './killsheet-form.js';
 import { saveSession } from '../store.js';
+import { createSound, soundPref } from './sound.js';
 
 const SPEEDS = [1, 2, 5, 10, 20, 30];
 const ARC = 320, CIRC = 427;
@@ -27,6 +28,12 @@ export function simScreen(app, scen, opts = {}) {
   const scenChip = `${scen.mode === 'drilling' ? 'Drilling' : 'Tripping'} · ${scen.mud.type} ${scen.mud.rho.toFixed(1)} ppg · ${scen.influx === 'gas' ? 'Gas' : 'Salt water'} kick${scen.floatValve ? ' · Float' : ''}`;
   const setSpeed = (v) => { speed = v; speedBtns.forEach((b, i) => b.classList.toggle('sel', SPEEDS[i] === v)); };
   const speedBtns = SPEEDS.map((s) => h('button', { type: 'button', class: 'btn sm' + (s === 1 ? ' sel' : ''), onClick: () => setSpeed(s) }, `${s}×`));
+  const sound = createSound();
+  const soundLabel = () => { R.soundBtn.textContent = sound.on ? 'Sound on' : 'Sound off'; R.soundBtn.classList.toggle('sel', sound.on); };
+  R.soundBtn = h('button', { type: 'button', class: 'btn sm', title: 'Choke, gas and pump sounds', onClick: () => { const want = !sound.on; if (sound.set(want) !== want) toast('Sound is not supported on this browser'); soundLabel(); } }, 'Sound off');
+  // remembered "on": browsers only allow audio after a tap, so start on the first tap anywhere
+  const soundOnTap = () => { document.removeEventListener('pointerdown', soundOnTap, true); if (soundPref() && !sound.on && !ended) { sound.set(true); soundLabel(); } };
+  if (soundPref()) document.addEventListener('pointerdown', soundOnTap, true);
   R.pause = h('button', { type: 'button', class: 'btn sm', onClick: () => { paused = !paused; R.pause.textContent = paused ? 'Resume' : 'Pause'; R.pause.classList.toggle('sel', paused); } }, 'Pause');
   R.coachBtn = h('button', { type: 'button', class: 'btn sm on', onClick: () => { ses.coachOn = !ses.coachOn; refreshCoachVis(); } }, 'Coach ON');
 
@@ -89,7 +96,7 @@ export function simScreen(app, scen, opts = {}) {
     readout('Pump rate', 'roSpm'),
     strokesCard,
     scen.mode === 'tripping' ? readout('Trip tank Δ', 'roPit', () => sim.cmd('resetPit')) : readout('Pit gain', 'roPit', () => sim.cmd('resetPit')),
-    readout('Flow out', 'roFlow'));
+    readout('Flow paddle', 'roFlow'));
 
   R.coachStep = h('div', { class: 'step' }, '');
   R.coachTitle = h('div', { class: 'title' }, '');
@@ -139,7 +146,7 @@ export function simScreen(app, scen, opts = {}) {
     R.chokeNote = h('div', { class: 'small muted' }, '');
     R.returns = h('b', {}, '0');
     const chokeCard = h('div', { class: 'card ctl' },
-      h('div', { class: 'row' }, h('div', { class: 'lbl grow' }, 'Remote choke'), R.chokeSel),
+      h('div', { class: 'row' }, h('div', { class: 'lbl grow' }, 'Remote choke'), R.chokeSel, R.soundBtn),
       h('div', { class: 'row' }, R.chokePos, h('div', { class: 'grow' }), R.chokeNote),
       h('div', { class: 'pbar' }, R.chokeBar),
       h('div', { class: 'grid6' }, [-5, -1, -0.2, 0.2, 1, 5].map((d) => h('button', { type: 'button', class: 'btn' + (Math.abs(d) < 1 ? ' fine' : ''), onClick: () => nudge(d), 'aria-label': `Choke ${d > 0 ? 'open' : 'close'} ${Math.abs(d)} percent` }, (d > 0 ? '+' : '−') + Math.abs(d)))),
@@ -365,6 +372,7 @@ export function simScreen(app, scen, opts = {}) {
 
   async function finish(reason) {
     if (ended) return; ended = true;
+    sound.close();
     sim.cmd('end', reason);
     cancelAnimationFrame(raf);
     try { wakeLock?.release(); } catch { /* ignore */ }
@@ -454,7 +462,7 @@ export function simScreen(app, scen, opts = {}) {
         else coaching([{
           title: 'New influx is entering the well',
           why: `Bottom-hole pressure is about ${fmt(Math.max(under, 0))} psi below formation pressure, so the formation is feeding gas again (shown red on the wellbore).${tgt2 && meas !== null ? ` ${tgt2.kind === 'dp' ? 'Drill pipe' : 'Casing'} pressure is ${fmt(meas)} psi against a target of ${fmt(tgt2.psi)} psi.` : ''} Every minute underbalanced adds to the influx you must circulate out.`,
-          fix: tgt2 && tgt2.kind === 'dp' ? 'Close the choke in small steps (−0.2 / −1) until drill pipe pressure is back on target. Wait about 5 seconds between moves for the gauge to respond.' : 'Close the choke in small steps until casing pressure is back on its hold value, then follow your method.',
+          fix: tgt2 && tgt2.kind === 'dp' ? `Close the choke in small steps (−0.2 / −1) until drill pipe pressure is back on target. Wait about ${Math.round(sim.dpLag() + 5)} seconds between moves: casing pressure answers first, drill pipe pressure about ${Math.round(sim.dpLag())} s later.` : 'Close the choke in small steps until casing pressure is back on its hold value, then follow your method.',
         }], null, { info: true });
       }
     }
@@ -468,7 +476,7 @@ export function simScreen(app, scen, opts = {}) {
     if (scen.mode === 'tripping') R.roPit.replaceChildren(fmt(L.tripTankDelta, 1), h('small', {}, ' bbl'));
     else R.roPit.replaceChildren((L.pitGain >= 0 ? '+' : '') + fmt(L.pitGain, 1), h('small', {}, ' bbl'));
     const qin = L.pumpQ;
-    R.roFlow.replaceChildren(qin > 0.3 ? fmt((L.flowOut / qin) * 100, 0) : fmt(Math.max(0, L.flowOut), 2), h('small', {}, qin > 0.3 ? ' %' : ' bbl/min'));
+    R.roFlow.replaceChildren(fmt(L.paddle ?? 0, 0), h('small', {}, ' %'));
 
     // coach
     R.coachStep.textContent = ses.coachOn ? `Step ${view.idx + 1} of ${view.steps.length}` : 'Coach off';
@@ -494,6 +502,14 @@ export function simScreen(app, scen, opts = {}) {
     }
     const lastVisible = [...sim.events].reverse().find((e) => !e.hidden && !e.quiet && e.type !== 'failure');
     R.lastLog.textContent = lastVisible ? `${fmtTime(lastVisible.t)}  ${lastVisible.msg}` : '';
+    if (sound.on) {
+      const ch = sim.activeChoke();
+      sound.update({
+        flowing: sim.hcr.open && L.sealed && (L.flowOut > 0.05 || (L.alphaTop ?? 0) > 0.05) && Object.values(sim.chokes).some((k) => k.iso && k.pos > 0.5),
+        liquidBpm: Math.max(0, L.flowOut), gasFrac: L.alphaTop ?? 0, dp: L.cp,
+        chokePos: ch.pos, spm: sim.pumps[sim.activePump].spm, rate: speed, paused: paused || ended,
+      });
+    }
 
     updateControls();
     drawWell(R.wellCanvas, sim, { kmw: sim.pits.killPit.rho ?? sim.pits.killPit.target });
@@ -672,9 +688,10 @@ export function simScreen(app, scen, opts = {}) {
     if (!tg) return 'no pressure target';
     const L = sim.last;
     const meas = tg.kind === 'dp' ? L.spp : L.cp;
-    const k = tg.kind === 'dp' ? 0.0025 : 0.004;
+    // patient operator: drill pipe pressure answers after the gauge lag, so move slowly on DP
+    const k = tg.kind === 'dp' ? 0.002 : 0.004, cap = tg.kind === 'dp' ? 0.8 : 2;
     const c = sim.activeChoke();
-    c.target = Math.max(0, Math.min(100, c.target + Math.max(-2, Math.min(2, -k * (tg.psi - meas))) * sim.dt));
+    c.target = Math.max(0, Math.min(100, c.target + Math.max(-cap, Math.min(cap, -k * (tg.psi - meas))) * sim.dt));
     sim.step();
     const L2 = sim.last, p = sim.pumps[sim.activePump];
     if (sim.ended) return 'session ended';
@@ -718,7 +735,7 @@ export function simScreen(app, scen, opts = {}) {
   (async () => { try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* not supported */ } })();
   const onVis = async () => { if (document.visibilityState === 'visible' && !ended) { try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* ignore */ } } };
   document.addEventListener('visibilitychange', onVis);
-  return () => { ended = true; cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', onVis); try { wakeLock?.release(); } catch { /* ignore */ } };
+  return () => { ended = true; sound.close(); document.removeEventListener('pointerdown', soundOnTap, true); cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', onVis); try { wakeLock?.release(); } catch { /* ignore */ } };
 }
 
 function shortPhase(id) {

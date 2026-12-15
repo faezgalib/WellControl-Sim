@@ -2,7 +2,7 @@
 import { Sim } from '../js/core/engine.js';
 import { solveSheet, scheduleAt } from '../js/core/killsheet.js';
 
-export function runKill(scen, { method = 'ww', killSpm = null, verbose = false, maxHours = 14 } = {}) {
+export function runKill(scen, { method = 'ww', killSpm = null, verbose = false, maxHours = 14, stopAfter = null, onStep = null } = {}) {
   const sim = new Sim(scen);
   const dt = sim.dt;
   const run = (sec, fn) => { const n = Math.round(sec / dt); for (let i = 0; i < n; i++) { sim.step(); if (fn && fn() === false) return; } };
@@ -36,7 +36,7 @@ export function runKill(scen, { method = 'ww', killSpm = null, verbose = false, 
   // choke controller on a measured pressure
   let integ = 0;
   // integrating controller: choke rate (%/s) proportional to error, capped (patient operator)
-  const control = (meas, target, gain = 0.006, cap = 1.5) => {
+  const control = (meas, target, gain = 0.002, cap = 0.8) => {
     const err = target - meas;           // positive -> need more pressure -> close choke
     const rate = Math.max(-cap, Math.min(cap, -gain * err));
     sim.cmd('choke', { delta: rate * dt });
@@ -61,6 +61,7 @@ export function runKill(scen, { method = 'ww', killSpm = null, verbose = false, 
       sim.step();
       control(sim.last.spp, targetFn(sim.counters.strokes));
       track(phase);
+      onStep?.(sim, phase);
     }
   };
   const shutDown = (holdCp) => {
@@ -110,6 +111,7 @@ export function runKill(scen, { method = 'ww', killSpm = null, verbose = false, 
     circulate(v.stkTotal + 200 - done0, () => icpActual, 'circ1');
     sim.cmd('weightUp', v.kmw);
     shutDown(sim.last.cp);
+    if (stopAfter === 'circ1') return { sim, kick, sheet, stats, status: sim.wellStatus() };
     log('after 1st circ SIDPP', sim.last.spp?.toFixed(0), 'SICP', sim.last.cp.toFixed(0));
     while (sim.pits.killPit.rho === null) { sim.step(); track('wait'); }
     sim.cmd('suction', 'kill');

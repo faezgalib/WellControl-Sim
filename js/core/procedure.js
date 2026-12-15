@@ -15,7 +15,7 @@ const DRILL_SHUTIN = [
 const WW = [
   { id: 'suction', t: 'Line up pump suction to the kill pit', h: 'Kill mud (KMW from your kill sheet) is ready in the kill pit. Manifold tab: line up the pump suction to the kill pit.' },
   { id: 'startup', t: 'Pump start-up: hold casing pressure constant', h: 'Reset the stroke counter. Bring the pump up slowly to kill rate while opening the choke to hold casing pressure.' },
-  { id: 'tobit', t: 'Follow the DP schedule until kill mud is at the bit', h: 'Adjust the choke so drill pipe pressure follows the schedule. Wait for the pressure to respond before the next adjustment.' },
+  { id: 'tobit', t: 'Follow the DP schedule until kill mud is at the bit', h: 'Adjust the choke so drill pipe pressure follows the schedule. Casing pressure answers first; drill pipe pressure follows after a lag of about 1 s per 1,000 ft. Wait for it before the next adjustment.' },
   { id: 'tosurf', t: 'Hold FCP until kill mud returns to surface', h: 'Keep drill pipe pressure at FCP. As gas reaches the choke, adjust smoothly — then close in as mud follows the gas.' },
   { id: 'stop', t: 'Stop the pump holding casing pressure; check pressures', h: 'Slow the pump holding casing pressure, close the choke, then check SIDPP and SICP are zero.' },
   { id: 'open', t: 'Flow check and open the well', h: 'With zero pressures: open the choke, flow check, then open the BOP.' },
@@ -76,9 +76,9 @@ export class Coach {
       const c = this.circ;
       const p = sim.pumps[sim.activePump];
       const killSpm = this.killSpm();
-      // read the actual ICP only after the pump has run steadily at kill rate for 15 s (gauge delay, transients)
+      // read the actual ICP only after the pump has run steadily at kill rate for 15 s plus the drill pipe gauge lag
       if (!c.ready) {
-        if (p.spm >= killSpm - 0.5) { c.atRate ??= sim.t; if (sim.t - c.atRate >= 15) { c.ready = true; c.dp0 = L.spp; } }
+        if (p.spm >= killSpm - 0.5) { c.atRate ??= sim.t; if (sim.t - c.atRate >= 15 + sim.dpLag()) { c.ready = true; c.dp0 = L.spp; } }
         else c.atRate = null;
       }
       c.done = sim.counters.strokesTotal - c.startTotal;

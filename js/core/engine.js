@@ -21,7 +21,7 @@ const SCF_LBMOL = 379.4;
 const DISS_VOL = 0.143;   // bbl added to liquid per lbmol of dissolved gas
 const COMPRESS = 3.0e-6;  // 1/psi, effective (mud + wellbore)
 const UNDERSAT = 3;       // OBM: gas is spread so slug is 1/UNDERSAT saturated
-const SOUND = 4500;       // ft/s pressure wave speed in mud
+const DP_LAG_PER_KFT = 1.0; // s per 1,000 ft of bit depth: a choke change shows on the drill pipe gauge after this lag
 const POPOFF = 5000;      // pump relief valve, psi
 const WATER_RHO = 8.6;
 const CHOKE_GMAX = 1.66;  // bbl/min per sqrt(psi/ppg): main trim (x^1.5)
@@ -145,8 +145,8 @@ export class Sim {
     let u = 0, d = 0, p = P, total = 0;
     let pShoe = null, pBit = null, gasTopDepth = null;
     // composition of the top MIX_VOL bbl (what reaches the choke next)
-    // gas and mud reach the choke as a dispersed mixture, not as sharp slugs: average over ~10 bbl
-    const MIX_VOL = this.mixVol ?? 10;
+    // gas and mud reach the choke as a dispersed gas-cut mixture, not as sharp slugs: average over ~30 bbl
+    const MIX_VOL = this.mixVol ?? 30;
     let mixV = 0, mixGas = 0, mixMass = 0;
     const mix = (vol, rho, isGas) => {
       const take = Math.min(vol, MIX_VOL - mixV);
@@ -731,13 +731,26 @@ export class Sim {
     if (Math.floor(this.t / 5) !== Math.floor((this.t - dt) / 5)) this._sample();
   }
 
+  /** Seconds for a choke change to show on the drill pipe gauge. */
+  dpLag() { return (DP_LAG_PER_KFT * this.geo.bit) / 1000; }
+
+  /** Flow paddle on the return line: % deflection, ~40-50 % at the normal drilling rate, smoothed like a real paddle. */
+  _paddle() {
+    const qRet = Math.max(0, (this.last.outLiquid ?? 0) * 60); // liquid returns, bbl/min (gas goes to the MGS vent)
+    const qRef = this.s.drillSpm * this.s.pumpOutput;
+    const pRef = 40 + ((this.s.seed ?? 0) % 11);                // this rig's paddle at drilling rate: 40-50 %
+    const target = qRet > 0 ? Math.min(100, pRef * Math.pow(qRet / qRef, 0.75)) : 0;
+    this.paddle = (this.paddle ?? target) + (target - (this.paddle ?? target)) * Math.min(1, this.dt / 3);
+    return this.paddle;
+  }
+
   _updateReadings(w, sol = null) {
     const g = this.geo;
     const q = this.pumpRate();
     const qin = this._qAnn ?? 0;
     // delayed bottom pressure for drill pipe
     this.bufPbit.push([this.t, w.pBit]);
-    const tau = (2 * g.bit) / SOUND;
+    const tau = this.dpLag();
     while (this.bufPbit.length > 2 && this.bufPbit[1][0] <= this.t - tau) this.bufPbit.shift();
     const pBitLag = this.bufPbit[0][1];
     const hyd = this.hydString();
@@ -773,6 +786,8 @@ export class Sim {
       spm: this.pumps[this.activePump].spm,
       pumpQ: q * 60,
       flowOut: (this.last.outLiquid ?? 0) * 60,
+      paddle: this._paddle(),
+      alphaTop: w.alpha,                      // gas fraction of what is reaching the choke
       gasTopDepth: w.gasTopDepth,
       pitGain: this.pits.active + this.pits.killPit.vol - this.pitRef,
       tripTankDelta: this.pits.tripTank - this.ttRef,
